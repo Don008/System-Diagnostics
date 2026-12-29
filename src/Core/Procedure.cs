@@ -1,0 +1,36 @@
+record Procedure(string Gui,string Command,string Verify,string Impact,string Admin="Standard user",string Window="No restart or downtime for inspection")
+{
+    public static Procedure For(Finding r){
+        if(r.Source=="BitLocker")return new("Control Panel > BitLocker Drive Encryption","Get-BitLockerVolume | Select MountPoint,ProtectionStatus","Verify protection status for each volume without exporting recovery material.","Data protection status is unknown.","Administrator");
+        if(r.Issue=="Physical memory test")return new("Windows Memory Diagnostic > Review scheduling options","Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-MemoryDiagnostics-Results'} -MaxEvents 5","Review completed tests and correlate DIMM location with OEM ECC logs.","Latent memory errors can corrupt workloads.","Log read permission","Log review is online. Offline testing needs approved downtime and restart.");
+        if(r.Source.StartsWith("Integrity"))return new("Windows Terminal > Run as administrator",r.Issue.StartsWith("VerifyOnly")?"sfc /verifyonly":r.Issue.StartsWith("CheckHealth")?"DISM /Online /Cleanup-Image /CheckHealth":"DISM /Online /Cleanup-Image /ScanHealth","Review completion and CBS or DISM logs. CheckHealth checks the stored flag only.","Undetected corruption can disrupt updates.","Administrator","No restart for verification. Schedule intensive checks off peak.");
+        if(r.Source=="Capacity rule")return new("Settings > System > Storage","Get-Volume | Select DriveLetter,Size,SizeRemaining","Repeat the volume measurement and confirm "+r.Expected+".","Updates and temporary writes can fail.");
+        if(r.Issue.StartsWith("Disabled")||r.Source.Contains("PnP"))return new("Device Manager > Device properties","Get-PnpDevice -PresentOnly | Select FriendlyName,Status","Compare intended device state with Device Manager after the approved change.","An assigned device could remain unavailable.");
+        if(r.Issue.Contains("WindowsUpdateClient"))return new("Settings > Windows Update > Update history","Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WindowsUpdateClient'} -MaxEvents 50","Confirm a later success for the same package and verify the current version.","Repeated failures can leave software unpatched.","Log read permission");
+        if(r.Issue.Contains("Kernel-Power"))return new("Event Viewer > System > Kernel-Power","Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power'} -MaxEvents 10","Match shutdown times with UPS logs, planned restarts and dump records. Verify no recurrence.","Unexpected restarts can interrupt transactions.");
+        if(r.Component=="Events"){
+            var impact=r.Issue.Contains("Application Error")?"Crashes may interrupt work and lose unsaved changes.":r.Issue.Contains("Kernel-Power")?"Another unexpected shutdown can interrupt service.":r.Issue.Contains("DNS")?"Name registration failures can impair reachability.":r.Issue.Contains("Update")?"Required updates may remain outstanding.":"Repeated faults may delay startup or interrupt service.";
+            var log=r.Source.StartsWith("Application")?"Application":"System";
+            return new("Event Viewer > Windows Logs > "+log,"Get-WinEvent -LogName "+log+" -MaxEvents 100 | Select TimeCreated,ProviderName,Id","Match provider, ID and signature after the change over an equal observation window. Check service state or reproduce the affected operation.",impact,"Log read permission");
+        }
+        if(r.Issue.Contains("RAID")||r.Source=="Win32_SCSIController")return new("Controller console > Physical drives","Get-CimInstance Win32_SCSIController | Select Name,Status","Verify each enclosure and slot in the OEM console and check rebuild status.","Loss of redundancy can increase outage risk.","Controller read access");
+        return r.Component switch{
+            "Storage"=>new("Computer Management > Disk Management","Get-PhysicalDisk | Select FriendlyName,HealthStatus,OperationalStatus","Confirm serial and counters with OEM SMART data. Windows status alone cannot verify media.","Undetected media faults may interrupt access or cause data loss.","Storage read access"),
+            "Network"=>new("Settings > Network > Adapter properties","Get-NetAdapter | Select Name,Status,LinkSpeed","Check negotiated speed at both ends and compare error deltas under the same traffic.","Packet loss may delay remote work."),
+            "RAM"=>new("Resource Monitor > Memory","Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory | Select AvailableMBytes,PagesInputPersec","Repeat the workload and check page input, available memory and private bytes.","Paging can delay interactive work."),
+            "GPU"=>new("Device Manager > Display adapters","Get-CimInstance Win32_VideoController | Select Name,Status,DriverVersion","Check each PCI identity, temperature and resets during normal use.","Display or compute work may stop."),
+            "CPU"=>new("Task Manager > Performance > CPU and OEM sensors","Get-CimInstance Win32_Processor | Select Name,LoadPercentage,CurrentClockSpeed","Compare CPU-labelled readings with the processor limit and verify clocks at comparable load.","Thermal throttling or contention may delay tasks."),
+            "Hardware"=>new("System Information > System Summary","Get-CimInstance Win32_ComputerSystem | Select Manufacturer,Model","Confirm component status in the OEM hardware log.","Hardware problems may remain undetected."),
+            _=>new("Computer Management > Services and Applications","Get-Service | Select Name,Status","Check the affected Windows feature and its latest events after approved changes.","Affected functions may remain unavailable.")
+        };
+    }
+    public string Benefit(Finding r)=>Analysis.Gap(r)?"Establish coverage before making a change.":r.Source=="Capacity rule"?"Restore space for updates and writes.":r.Component switch{
+        "Storage"=>"Protect data availability.","GPU"=>"Confirm graphics availability.","Network"=>"Reduce connectivity interruptions.","Events"=>"Distinguish recurring failures from resolved incidents.",_=>"Restore reliable operation of the affected function."};
+    public string Steps(Finding r)=>$"1. Save baseline evidence and confirm ownership. Open {Gui}.\n2. Diagnostic PowerShell • {Command}\n3. {Diagnosis.Next(r)}\n4. {Verify}\n{Admin} • {Window}\nInspection risk is low. No repair commands. Before changes verify backups, approval and a maintenance window. Restore the previous approved configuration if validation fails.";
+    public static string Operation(Finding r)=>r.Severity=="CRITICAL"?"High risk. Protect data and defer critical workloads pending review.":Analysis.Gap(r)?"Risk unknown. Verify before relying on this function.":PriorityText(r);
+    static string PriorityText(Finding r)=>Diagnosis.Priority(r)==5?"Continue normal observation.":"Continue only while the affected service is stable. Monitor recurrence.";
+    public static string Detail(Finding r){
+        var p=For(r);
+        return Analysis.Detail(r)+$"\nP{Diagnosis.Priority(r)} • {Diagnosis.Upgrade(r)}\nIf ignored • {p.Impact}\n{Operation(r)}\n"+p.Steps(r);
+    }
+}

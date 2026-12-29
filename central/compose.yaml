@@ -1,0 +1,62 @@
+name: diagnostics-central
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: central
+      POSTGRES_USER: provision
+      POSTGRES_PASSWORD_FILE: /run/secrets/provision
+    secrets: [provision, password]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/01-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U provision -d central"]
+      interval: 8s
+      retries: 12
+    networks: [private]
+  api:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: central
+      PGUSER: diagnostics
+      DIAGNOSTICS_DIR: /run/secrets
+    secrets: [password, users.json, settings.json]
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [private]
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${DIAGNOSTICS_BIND:-127.0.0.1}:${DIAGNOSTICS_PORT:-9443}:443"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/index.html:/usr/share/nginx/html/index.html:ro
+      - ./web/app.js:/usr/share/nginx/html/app.js:ro
+      - ./web/style.css:/usr/share/nginx/html/style.css:ro
+      - ./private/tls:/certs:ro
+    networks: [private,edge]
+networks:
+  private:
+    internal: true
+  edge: {}
+volumes:
+  data: {}
+secrets:
+  provision:
+    file: ./private/provision
+  password:
+    file: ./private/password
+  users.json:
+    file: ./private/users.json
+  settings.json:
+    file: ./private/settings.json

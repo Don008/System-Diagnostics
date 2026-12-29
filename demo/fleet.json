@@ -1,0 +1,4 @@
+[
+ {"name":"Example A","health":"Incomplete","coverage":45,"cpuPct":null,"offline":false,"categories":[],"components":[],"incomplete":true},
+ {"name":"Example B","health":"Warning","coverage":90,"cpuPct":42,"offline":true,"categories":["Storage"],"components":["Storage"],"incomplete":false}
+]

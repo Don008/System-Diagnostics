@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
+<DefineConstants>CENTRAL_AGENT</DefineConstants><AssemblyName>Diagnostics-Agent</AssemblyName><Version>1.1.0</Version>
+
+</PropertyGroup>
+<ItemGroup>
+<Compile Include="../../src/Core/*.cs;../../src/Storage/Prediction.cs;../../src/Storage/Health.cs;../../src/Hardware/Thermal.cs;../../src/Integrations/Tools.cs;../../src/PerformanceMonitor/Graphics.cs;../../src/PerformanceMonitor/Live.cs"/>
+<EmbeddedResource Include="../../src/**/*.ps1" Exclude="../../src/StressTests/**" LogicalName="%(Filename).ps1"/>
+</ItemGroup></Project>
